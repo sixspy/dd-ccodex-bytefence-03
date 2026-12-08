@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+import time
 import zlib
 from dataclasses import dataclass, field
 from typing import Any
@@ -32,9 +33,30 @@ TAG_LABEL = {
 DEFAULT_MAX_DEPTH = 12
 DEFAULT_MAX_TLV = 256
 
+# 深度炸弹 / 展开炸弹的硬预算：超限即拒解，绝不硬啃出半棵树。
+MAX_RAW_BYTES = 1_048_576
+MAX_TOTAL_NODES = 2048
+MAX_TOTAL_VALUE_BYTES = 1_048_576
+MAX_TOTAL_EXPANDED_BYTES = 1_048_576
+MIN_DEPTH_LIMIT = 2
+MAX_DEPTH_CEILING = 32
+
 PARTIAL_REASONS = frozenset(
     {"数据过短", "标签或长度截断", "声明长度超出缓冲"},
 )
+
+
+@dataclass
+class ParseBudget:
+    """一次解码共享的预算：节点、值字节、deflate 展开字节、最大深度。"""
+
+    max_nodes: int = MAX_TOTAL_NODES
+    max_value_bytes: int = MAX_TOTAL_VALUE_BYTES
+    max_expanded_bytes: int = MAX_TOTAL_EXPANDED_BYTES
+    nodes: int = 0
+    value_bytes: int = 0
+    expanded_bytes: int = 0
+    depth_seen: int = 0
 
 
 @dataclass
@@ -112,15 +134,20 @@ def _parse_tlv_sequence(
     max_depth: int,
     max_tlv: int,
     strict_crc: bool,
+    budget: ParseBudget | None = None,
 ) -> tuple[list[TlvNode], str | None, int]:
+    if budget is None:
+        budget = ParseBudget()
     nodes: list[TlvNode] = []
     pos = offset
     dict_table: dict[int, bytes] = {}
     prev_value: bytes | None = None
     count = 0
+    if depth > budget.depth_seen:
+        budget.depth_seen = depth
 
     while pos < len(buf):
-        if count >= max_tlv:
+        if count >= max_tlv or budget.nodes >= budget.max_nodes:
             return nodes, "TLV 数量超限", pos
         if pos + 6 > len(buf):
             return nodes, "标签或长度截断", pos
@@ -128,9 +155,13 @@ def _parse_tlv_sequence(
         pos += 6
         if length > len(buf) - pos:
             return nodes, "声明长度超出缓冲", pos - 6
+        if budget.value_bytes + length > budget.max_value_bytes:
+            return nodes, "TLV 总量超限", pos - 6
         value = buf[pos : pos + length]
         pos += length
         count += 1
+        budget.nodes += 1
+        budget.value_bytes += length
 
         node = TlvNode(tag=tag, value=value)
 
@@ -152,16 +183,33 @@ def _parse_tlv_sequence(
                 max_depth=max_depth,
                 max_tlv=max_tlv,
                 strict_crc=strict_crc,
+                budget=budget,
             )
             node.children = children
             if err:
                 return nodes, err, pos
 
         elif tag == TAG_DEFLATE:
+            remaining = budget.max_expanded_bytes - budget.expanded_bytes
+            if length > remaining:
+                return nodes, "展开字节超限", pos
+            obj = zlib.decompressobj()
             try:
-                expanded = zlib.decompress(value)
+                expanded = obj.decompress(value, remaining + 1)
             except zlib.error:
                 return nodes, "压缩块无法展开", pos
+            if (
+                len(expanded) > remaining
+                or obj.unconsumed_tail
+                or not obj.eof
+            ):
+                # 截断或超预算：绝不把半展开的树当整树。
+                return nodes, (
+                    "展开字节超限" if len(expanded) > remaining else "压缩块无法展开"
+                ), pos
+            budget.expanded_bytes += len(expanded)
+            if depth + 1 > max_depth:
+                return nodes, "嵌套深度超限", pos
             children, err, _ = _parse_tlv_sequence(
                 expanded,
                 0,
@@ -169,6 +217,7 @@ def _parse_tlv_sequence(
                 max_depth=max_depth,
                 max_tlv=max_tlv,
                 strict_crc=strict_crc,
+                budget=budget,
             )
             node.children = children
             if err:
@@ -250,13 +299,54 @@ def _tree_dict(node: TlvNode) -> dict[str, Any]:
 def decode_container(
     data: bytes,
     *,
-    max_depth: int = DEFAULT_MAX_DEPTH,
+    max_depth: int | None = None,
     max_tlv: int = DEFAULT_MAX_TLV,
     strict_crc: bool = False,
     allow_trailing: bool = False,
 ) -> DecodeOk | DecodeReject:
+    from backend.bytefence.perf.guard import note_decode
+    from backend.bytefence.shift import DEPTH_REJECT_REASON, shift_max_depth
+
+    started = time.perf_counter()
+    if max_depth is None:
+        max_depth = shift_max_depth()
+    budget = ParseBudget()
+    outcome = _decode_container_with_budget(
+        data,
+        budget=budget,
+        max_depth=max_depth,
+        max_tlv=max_tlv,
+        strict_crc=strict_crc,
+        allow_trailing=allow_trailing,
+    )
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    rejected = isinstance(outcome, DecodeReject)
+    note_decode(
+        raw_len=len(data),
+        value_bytes=budget.value_bytes,
+        expanded_bytes=budget.expanded_bytes,
+        nodes=budget.nodes,
+        rejected=rejected,
+        bomb=rejected and outcome.reason == DEPTH_REJECT_REASON,
+        elapsed_ms=elapsed_ms,
+        reason="" if not rejected else outcome.reason,
+    )
+    return outcome
+
+
+def _decode_container_with_budget(
+    data: bytes,
+    *,
+    budget: ParseBudget,
+    max_depth: int,
+    max_tlv: int,
+    strict_crc: bool,
+    allow_trailing: bool,
+) -> DecodeOk | DecodeReject:
     if len(data) < HEADER_LEN:
         return DecodeReject("数据过短", len(data))
+    if len(data) > MAX_RAW_BYTES:
+        return DecodeReject("原文超出预算", len(data))
     if data[:4] != MAGIC:
         return DecodeReject("魔数不是 BF02", 4)
     version = data[4]
@@ -268,6 +358,7 @@ def decode_container(
         max_depth=max_depth,
         max_tlv=max_tlv,
         strict_crc=strict_crc,
+        budget=budget,
     )
     if err:
         return DecodeReject(err, len(data), at_offset=HEADER_LEN + consumed)

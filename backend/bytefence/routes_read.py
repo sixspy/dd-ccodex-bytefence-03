@@ -12,7 +12,9 @@ from backend.bytefence.perf.snapshot import latest_snapshot
 from backend.bytefence.records import list_records, record_stats, session_record_summary
 from backend.bytefence.samples import list_decode_sessions, list_samples
 from backend.bytefence.shadow import draft_board, list_drafts
+from backend.bytefence.shift import shift_policy
 from backend.bytefence.stream.decode_ingest import append_chunk, buffer_state, one_shot_ingest, preview_bytes
+from backend.bytefence.stream.staged_confirm import confirm_staged, list_confirmations
 from backend.bytefence.vocab import session_badge, session_phase_rail
 
 router = APIRouter(prefix="/api/fence", tags=["编解码读"])
@@ -34,6 +36,11 @@ class PreviewIn(BaseModel):
     session_code: str
     body: str = ""
     encoding: str = "hex"
+
+
+class ConfirmIn(BaseModel):
+    session_code: str
+    draft_id: int
 
 
 def _read(fn, *args, **kwargs):
@@ -175,3 +182,18 @@ def decode_preview_raw(body: PreviewIn, _user: dict = Depends(user_dep)):
 @router.get("/perf/snapshot")
 def perf_snapshot(_user: dict = Depends(user_dep)):
     return _read(latest_snapshot)
+
+
+@router.get("/shift/policy")
+def shift_policy_route(_user: dict = Depends(user_dep)):
+    return shift_policy()
+
+
+@router.get("/confirmations")
+def confirmations(session_code: str | None = None, _user: dict = Depends(user_dep)):
+    return _read(list_confirmations, session_code)
+
+
+@router.post("/confirmations/confirm")
+def confirmations_confirm(body: ConfirmIn, user: dict = Depends(user_dep)):
+    return _read(confirm_staged, body.session_code, body.draft_id, operator=user["display_name"])

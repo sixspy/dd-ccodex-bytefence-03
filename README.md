@@ -53,6 +53,17 @@ python -m pytest
 
 投喂：`POST /api/fence/ingest/chunk`，字段 `session_code`、`stream_id`、`body`（hex/base64）、`encoding`。合法帧写入 `official_records`；基础畸形拒收并记隔离/拒收，**进程不崩**（主链路已实现浅树解析与结构化拒写）。
 
+## 深度炸弹当班口径（切口 3，已接主链路）
+
+当班口径固定为 **乙路径**，同一进程内不改口：
+
+- 嵌套深度超过当班阈值（`BYTEFENCE_SHIFT_MAX_DEPTH`，默认 12）即 **拒解**，不硬啃出半棵树。
+- 超深样本只进 `isolated_drafts`，并挂入确认待办 `staged_confirmations`；**正式记录册在确认前零增**。
+- 确认接口 `POST /api/fence/confirmations/confirm` 对炸弹树一律 `blocked`，**不得升正式**。
+- 解码器对节点数、值字节、deflate 展开字节设硬预算，宽树/压缩炸弹超预算即拒，尖峰不越线。
+
+相关接口：`GET /api/fence/shift/policy`、`GET /api/fence/confirmations`、`POST /api/fence/confirmations/confirm`、`POST /api/fence/codec/depth-bomb/limit`（及投喂/预览同阈值）。复现样本 `SMP-DEPTH-BOMB-03` 在样本目录。
+
 ## 主接口
 
 - `GET /api/fence/health`

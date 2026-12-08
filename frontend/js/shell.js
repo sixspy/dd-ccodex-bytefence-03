@@ -49,6 +49,9 @@ if (!window.Vue) {
         streamId: "ui-stream",
         lastIngest: null,
         preview: null,
+        depthResult: null,
+        staged: [],
+        shiftPolicy: null,
         error: "",
         pendingText: "",
         loading: false,
@@ -78,6 +81,16 @@ if (!window.Vue) {
       authGone(err) {
         return err && (err.message === "未登录" || err.message === "会话失效");
       },
+      async switchView(id) {
+        this.view = id;
+        if (id === "stability" && this.token) {
+          try {
+            this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
+          } catch (err) {
+            this.error = err.message;
+          }
+        }
+      },
       async onEnter(profile) {
         this.token = profile.token;
         this.profile = profile;
@@ -100,18 +113,20 @@ if (!window.Vue) {
       async bootstrap() {
         this.loading = true;
         try {
-          const [sessions, samples, book, perf, stats] = await Promise.all([
+          const [sessions, samples, book, perf, stats, policy] = await Promise.all([
             request("/api/fence/sessions?open_only=true", { token: this.token }),
             request("/api/fence/samples", { token: this.token }),
             request("/api/fence/cuts", { token: this.token }),
             request("/api/fence/perf/snapshot", { token: this.token }),
             request("/api/fence/records/stats", { token: this.token }),
+            request("/api/fence/shift/policy", { token: this.token }),
           ]);
           this.sessions = sessions;
           this.samples = samples;
           this.cutList = book.cuts;
           this.perf = perf;
           this.recordStats = stats;
+          this.shiftPolicy = policy;
           if (!this.sessionCode && sessions.length) {
             this.sessionCode = sessions[0].session_code;
           }
@@ -131,18 +146,20 @@ if (!window.Vue) {
         this.sessionCode = code;
         this.pendingText = "";
         try {
-          const [summary, records, drafts, board, buffers] = await Promise.all([
+          const [summary, records, drafts, board, buffers, staged] = await Promise.all([
             request(`/api/fence/sessions/${code}/summary`, { token: this.token }),
             request(`/api/fence/records?session_code=${encodeURIComponent(code)}`, { token: this.token }),
             request(`/api/fence/isolated?session_code=${encodeURIComponent(code)}`, { token: this.token }),
             request("/api/fence/isolated/board", { token: this.token }),
             request(`/api/fence/buffers?session_code=${encodeURIComponent(code)}`, { token: this.token }),
+            request(`/api/fence/confirmations?session_code=${encodeURIComponent(code)}`, { token: this.token }),
           ]);
           this.sessionSummary = summary;
           this.records = records;
           this.drafts = drafts;
           this.draftBoard = board;
           this.buffers = buffers;
+          this.staged = staged;
           this.sessionDetail = this.sessions.find((s) => s.session_code === code) || null;
         } catch (err) {
           this.error = err.message;
@@ -193,6 +210,43 @@ if (!window.Vue) {
           },
         });
       },
+      async runDepthProbe() {
+        if (!this.sessionCode || !this.chunkBody) {
+          this.pendingText = "先在样本投喂台载入样本或粘贴正文，再做深度拒解演练";
+          return;
+        }
+        try {
+          this.depthResult = await request("/api/fence/codec/depth-bomb/limit", {
+            method: "POST",
+            token: this.token,
+            body: { session_code: this.sessionCode, hex_body: this.chunkBody },
+          });
+          const r = this.depthResult;
+          this.pendingText = r.depth_bomb
+            ? `深度超阈拒解：${r.reject_reason}，正式册 +${r.official_records_added}，已隔离`
+            : `深度 ${r.depth_seen} ≤ 阈值 ${r.threshold}，未入隔离，正式册 +${r.official_records_added}`;
+          await this.loadSession(this.sessionCode);
+          this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
+        } catch (err) {
+          this.error = err.message;
+        }
+      },
+      async confirmDraft(draft) {
+        try {
+          const res = await request("/api/fence/confirmations/confirm", {
+            method: "POST",
+            token: this.token,
+            body: { session_code: this.sessionCode, draft_id: draft.draft_id },
+          });
+          this.pendingText =
+            res.status === "blocked"
+              ? `确认被拦：${res.blocked_reason}，正式册 +${res.official_records_added}`
+              : `已确认草稿 ${draft.draft_id}，正式册 +${res.official_records_added}`;
+          await this.loadSession(this.sessionCode);
+        } catch (err) {
+          this.error = err.message;
+        }
+      },
       async oneshot() {
         if (!this.sessionCode || !this.chunkBody) {
           return;
@@ -208,10 +262,11 @@ if (!window.Vue) {
         });
         this.pendingText = result.ok ? "整包已写入正式册" : `拒写：${result.reason}`;
         await this.loadSession(this.sessionCode);
+        this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
       },
       async fireCut(cut) {
         const path = cut.path;
-        const body = buildCutBody(cut.cut, this.sessionCode, this.streamId);
+        const body = buildCutBody(cut.cut, this.sessionCode, this.streamId, this.chunkBody);
         const needAuth = cut.cut !== 15 || true;
         try {
           const res = await request(path, {
@@ -219,7 +274,16 @@ if (!window.Vue) {
             body,
             token: needAuth ? this.token : undefined,
           });
-          this.pendingText = res.detail || "切口待写";
+          this.pendingText =
+            cut.cut === 3
+              ? res.depth_bomb
+                ? `深度超阈拒解：${res.reject_reason}，正式册 +${res.official_records_added}，已隔离`
+                : `深度 ${res.depth_seen} ≤ 阈值 ${res.threshold}，正式册 +${res.official_records_added}`
+              : res.detail || "切口待写";
+          if (cut.cut === 3) {
+            await this.loadSession(this.sessionCode);
+            this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
+          }
         } catch (err) {
           this.error = err.message;
         }
@@ -236,7 +300,7 @@ if (!window.Vue) {
               :key="tab.id"
               type="button"
               :class="{ active: view === tab.id }"
-              @click="view = tab.id"
+              @click="switchView(tab.id)"
             >{{ tab.label }}</button>
           </nav>
           <div class="run-pick">
@@ -269,9 +333,12 @@ if (!window.Vue) {
           <decode-preview
             v-show="view === 'preview'"
             :preview="preview"
+            :depth-result="depthResult"
+            :shift-policy="shiftPolicy"
             :chunk-body="chunkBody"
             :encoding="encoding"
             @run-preview="runPreview"
+            @depth-probe="runDepthProbe"
             @oneshot="oneshot"
           />
           <official-registry
@@ -279,11 +346,14 @@ if (!window.Vue) {
             :records="records"
             :stats="recordStats"
             :summary="sessionSummary"
+            :shift-policy="shiftPolicy"
           />
           <isolate-desk
             v-show="view === 'isolate'"
             :drafts="drafts"
             :board="draftBoard"
+            :staged="staged"
+            @confirm-draft="confirmDraft"
           />
           <stability-board v-show="view === 'stability'" :snapshot="perf" />
         </main>

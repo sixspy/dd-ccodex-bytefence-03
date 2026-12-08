@@ -1,4 +1,4 @@
-export function buildCutBody(cut, sessionCode, streamId) {
+export function buildCutBody(cut, sessionCode, streamId, hexBody) {
   const base = { session_code: sessionCode, stream_id: streamId || "demo-stream" };
   if (cut === 10 || cut === 15) {
     if (cut === 15) {
@@ -14,6 +14,10 @@ export function buildCutBody(cut, sessionCode, streamId) {
   }
   if (cut === 2) {
     return { session_code: sessionCode, hex_body: "42414430" };
+  }
+  if (cut === 3) {
+    // 深度炸弹复现：投喂台正文即样本；空正文时不臆造，由台面提示先载样本。
+    return { session_code: sessionCode, hex_body: hexBody || "" };
   }
   return { session_code: sessionCode, hex_body: "424630320100" };
 }

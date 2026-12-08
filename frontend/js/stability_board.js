@@ -8,13 +8,16 @@ export const StabilityBoard = {
     flags() {
       return (this.snapshot && this.snapshot.budget) || {};
     },
+    greenVeto() {
+      return (this.snapshot && this.snapshot.green_blocked_by) || "";
+    },
   },
   methods: { bytesText, kbText, msText, flagChip },
   template: `
     <section class="desk-panel">
       <header class="panel-head">
         <h2>内存与稳定看板</h2>
-        <p>解码堆、尖峰与首包延迟；齐套绿须与堆占用同屏核对。</p>
+        <p>解码堆、尖峰与首包延迟；齐套绿须与堆占用同屏核对，炸弹出现即一票否决。</p>
       </header>
       <div v-if="snapshot" class="perf-grid">
         <div class="perf-card">
@@ -35,9 +38,16 @@ export const StabilityBoard = {
         <div class="perf-card">
           <h3>齐套绿</h3>
           <p class="big">{{ snapshot.budget_green ? '已亮' : '未亮' }}</p>
-          <p>稳定分 {{ snapshot.stability }}</p>
+          <p>稳定分 {{ snapshot.stability }} · 判定 {{ flags.all_ok ? '达标' : '未达标' }}</p>
         </div>
-        <p class="wide-note">已解码样本 {{ snapshot.samples_decoded }} · 拒收 {{ snapshot.rejects_count }} · 载荷 {{ bytesText(snapshot.payload_bytes) }}</p>
+        <p class="wide-note" v-if="greenVeto">否决：{{ greenVeto }}（深度炸弹 {{ snapshot.bombs_seen || 0 }} 次）</p>
+        <p class="wide-note" v-else-if="snapshot.bombs_seen">
+          本进程已遇深度炸弹 {{ snapshot.bombs_seen }} 次
+        </p>
+        <p class="wide-note">
+          已解码样本 {{ snapshot.samples_decoded }} · 拒收 {{ snapshot.rejects_count }} · 载荷 {{ bytesText(snapshot.payload_bytes) }}
+          <span v-if="snapshot.depth_policy"> · 阈 {{ snapshot.depth_policy.max_depth }} 层</span>
+        </p>
         <p class="wide-note muted">{{ snapshot.notes }}</p>
       </div>
       <p v-else class="muted">尚无快照</p>

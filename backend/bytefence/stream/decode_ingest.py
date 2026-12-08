@@ -4,6 +4,7 @@ from backend.bytefence.clock import now_text
 from backend.bytefence.codec.frame import decode_container, decode_stream
 from backend.bytefence.db import one
 from backend.bytefence.lookup import normalize_stream_id, require_session
+from backend.bytefence.shift import DEPTH_REJECT_REASON, shift_policy
 
 
 def _load_buffer(conn, session_code: str, stream_id: str) -> bytes:
@@ -52,6 +53,17 @@ def _isolate(conn, session_code: str, reason: str, raw: bytes) -> int:
     return conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
 
 
+def _stage_confirmation(conn, session_code: str, draft_id: int, reason: str) -> None:
+    """超深样本进入确认待办：确认前正式册零增，确认也不得升正式。"""
+    conn.execute(
+        """
+        INSERT INTO staged_confirmations (session_code, draft_id, status, reason, staged_at)
+        VALUES (?, ?, 'staged', ?, ?)
+        """,
+        (session_code, draft_id, reason, now_text()),
+    )
+
+
 def _write_records(conn, session_code: str, parsed, stream_id: str) -> list[int]:
     ids: list[int] = []
     for rec in parsed.records:
@@ -82,6 +94,7 @@ def append_chunk(conn, session_code: str, stream_id: str, chunk: bytes) -> dict:
     oks, rejects, tail = decode_stream(merged)
     official_ids: list[int] = []
     isolate_ids: list[int] = []
+    staged_ids: list[int] = []
     from backend.bytefence.codec.frame import PARTIAL_REASONS
 
     for reject in rejects:
@@ -89,7 +102,11 @@ def append_chunk(conn, session_code: str, stream_id: str, chunk: bytes) -> dict:
             continue
         _log_reject(conn, session_code, stream_id, reject.reason, reject.byte_len)
         if reject.reason not in ("帧前噪声",):
-            isolate_ids.append(_isolate(conn, session_code, reject.reason, chunk))
+            draft_id = _isolate(conn, session_code, reject.reason, chunk)
+            isolate_ids.append(draft_id)
+            if reject.reason == DEPTH_REJECT_REASON:
+                _stage_confirmation(conn, session_code, draft_id, reject.reason)
+                staged_ids.append(draft_id)
     for ok in oks:
         official_ids.extend(_write_records(conn, session_code, ok, stream_id))
     _save_buffer(conn, session_code, stream_id, tail)
@@ -102,6 +119,11 @@ def append_chunk(conn, session_code: str, stream_id: str, chunk: bytes) -> dict:
         "rejects": [{"reason": r.reason, "byte_len": r.byte_len} for r in rejects],
         "official_ids": official_ids,
         "isolated_ids": isolate_ids,
+        "staged_ids": staged_ids,
+        "depth_bomb": any(
+            r.reason == DEPTH_REJECT_REASON for r in rejects
+        ),
+        "shift_policy": shift_policy(),
         "complete": len(tail) == 0 and len(oks) > 0 and not rejects,
     }
 
@@ -121,11 +143,16 @@ def one_shot_ingest(conn, session_code: str, raw: bytes) -> dict:
     if isinstance(parsed, DecodeReject):
         _log_reject(conn, session_code, "oneshot", parsed.reason, parsed.byte_len)
         draft_id = _isolate(conn, session_code, parsed.reason, raw)
+        staged = parsed.reason == DEPTH_REJECT_REASON
+        if staged:
+            _stage_confirmation(conn, session_code, draft_id, parsed.reason)
         return {
             "ok": False,
             "reason": parsed.reason,
             "isolated_id": draft_id,
+            "staged": staged,
             "official_ids": [],
+            "shift_policy": shift_policy(),
         }
     ids = _write_records(conn, session_code, parsed, "oneshot")
     return {"ok": True, "official_ids": ids, "records": parsed.records, "version": parsed.version}

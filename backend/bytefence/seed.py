@@ -18,12 +18,26 @@ from backend.bytefence.codec.frame import (
     pack_tlv,
 )
 from backend.bytefence.perf.snapshot import capture_snapshot
+from backend.bytefence.shift import shift_max_depth
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 
 def _load(name: str):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def _build_depth_bomb(depth: int, record_id: str = "REC-DEPTH-BOMB-03") -> bytes:
+    """按当班阈值构造超阈嵌套链，样本本身就是 SMP-DEPTH-BOMB-03。"""
+    inner_json = json.dumps(
+        {"record_id": record_id, "title": "深度炸弹", "body": "嵌套超阈"},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    inner = pack_tlv(TAG_PAYLOAD, inner_json)
+    for _ in range(max(1, depth) - 1):
+        inner = pack_tlv(TAG_NESTED, inner)
+    return encode_container(1, [(TAG_NESTED, inner)])
 
 
 def _build_sample_hex(sample_code: str) -> str:
@@ -60,6 +74,8 @@ def _build_sample_hex(sample_code: str) -> str:
             b"dict-bytes",
             {"record_id": "REC-DICT-01", "title": "字典引用样例", "body": "0x0005 指向 0x0004"},
         ).hex()
+    if sample_code == "SMP-DEPTH-BOMB-03":
+        return _build_depth_bomb(shift_max_depth() + 6).hex()
     return ""
 
 
@@ -99,6 +115,9 @@ def seed_all(conn) -> None:
         hex_preview = sample.get("hex_preview") or ""
         if not hex_preview:
             hex_preview = _build_sample_hex(sample["sample_code"])
+        is_bomb = sample["sample_code"] == "SMP-DEPTH-BOMB-03"
+        # 炸弹样本须完整入目录，行内截断预览会让复现样本失真。
+        preview = hex_preview if is_bomb else hex_preview[:240]
         conn.execute(
             """
             INSERT INTO sample_catalog (sample_code, title, kind, note, hex_preview)
@@ -109,7 +128,7 @@ def seed_all(conn) -> None:
                 sample["title"],
                 sample["kind"],
                 sample.get("note", ""),
-                hex_preview[:240],
+                preview,
             ),
         )
 

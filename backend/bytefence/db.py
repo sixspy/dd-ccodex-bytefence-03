@@ -92,6 +92,19 @@ CREATE TABLE IF NOT EXISTS memory_stability_log (
   notes TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS staged_confirmations (
+  id INTEGER PRIMARY KEY,
+  session_code TEXT NOT NULL,
+  draft_id INTEGER NOT NULL REFERENCES isolated_drafts(id),
+  status TEXT NOT NULL DEFAULT 'staged',
+  reason TEXT NOT NULL DEFAULT '',
+  staged_at TEXT NOT NULL,
+  confirmed_at TEXT,
+  blocked_reason TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_staged ON staged_confirmations (draft_id, status);
+
 CREATE INDEX IF NOT EXISTS idx_records_session ON official_records (session_code, decoded_at);
 CREATE INDEX IF NOT EXISTS idx_drafts_session ON isolated_drafts (session_code, isolated_at);
 CREATE INDEX IF NOT EXISTS idx_reject_session ON ingest_rejects (session_code, rejected_at);

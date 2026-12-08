@@ -40,5 +40,11 @@ def test_each_cut_pending(authed):
             )
         assert response.status_code == 200, mod.PATH
         data = response.json()
-        assert data.get("pending") is True
-        assert data.get("wrote") is False
+        if mod.CUT_NO == 3:
+            # 切口 3 已接主链路：不再回 pending，改回真实拒解判定。
+            assert data.get("pending") is False
+            assert data.get("wrote") is False
+            assert data.get("official_records_added") == 0
+        else:
+            assert data.get("pending") is True
+            assert data.get("wrote") is False

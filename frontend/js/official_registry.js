@@ -5,6 +5,7 @@ export const OfficialRegistry = {
     records: { type: Array, default: () => [] },
     stats: { type: Object, default: null },
     summary: { type: Object, default: null },
+    shiftPolicy: { type: Object, default: null },
   },
   methods: { recordLine, shortTime },
   template: `
@@ -13,6 +14,9 @@ export const OfficialRegistry = {
         <h2>正式记录册</h2>
         <p v-if="stats">共 {{ stats.record_total }} 条 · 在开会话 {{ stats.open_sessions }}</p>
       </header>
+      <p class="policy-line" v-if="shiftPolicy">
+        当班口径【{{ shiftPolicy.path }}】：{{ shiftPolicy.detail }}
+      </p>
       <div class="stats-row" v-if="summary">
         <span>本席官方 {{ summary.official_count }}</span>
         <span>拒收 {{ summary.reject_count }}</span>

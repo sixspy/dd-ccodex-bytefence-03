@@ -47,5 +47,12 @@
     "kind": "stress",
     "note": "0x0004 + 0x0005 组合",
     "hex_preview": ""
+  },
+  {
+    "sample_code": "SMP-DEPTH-BOMB-03",
+    "title": "嵌套深度炸弹（复现样本）",
+    "kind": "nested",
+    "note": "嵌套深度超过当班阈值，须拒解只进隔离草稿",
+    "hex_preview": ""
   }
 ]

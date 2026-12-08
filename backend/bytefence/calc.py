@@ -69,12 +69,15 @@ def decode_budget_flags(snapshot: dict) -> dict:
     peak_ok = snapshot.get("peak_heap_kb", 9999) <= snapshot.get("peak_limit_kb", 12288)
     ttfb_ok = snapshot.get("ttfb_ms", 999) <= 340
     green = bool(snapshot.get("budget_green"))
+    vetoed = bool(snapshot.get("green_blocked_by"))
     return {
         "heap_ok": heap_ok,
         "peak_ok": peak_ok,
         "ttfb_ok": ttfb_ok,
-        "all_ok": heap_ok and peak_ok and ttfb_ok and not (green and not heap_ok),
+        # 深度炸弹一票否决：预算数值全在阈内也不算齐套成功。
+        "all_ok": heap_ok and peak_ok and ttfb_ok and not (green and not heap_ok) and not vetoed,
         "budget_green": green,
+        "vetoed": vetoed,
     }
 
 

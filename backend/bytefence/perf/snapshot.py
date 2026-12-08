@@ -57,6 +57,9 @@ def capture_snapshot(
 
 
 def latest_snapshot(conn) -> dict:
+    from backend.bytefence.perf.guard import PEAK_LIMIT_KB, HEAP_LIMIT_KB, TTFB_LIMIT_MS, telemetry
+
+    tele = telemetry()
     row = one(
         conn,
         """
@@ -93,19 +96,39 @@ def latest_snapshot(conn) -> dict:
             "requests_waterfall": 10,
             "synthetic": False,
         }
+
+    if tele is not None:
+        # 遥测是本次进程真实解码的堆/尖峰；深度炸弹出现时齐套绿一票否决。
+        live_peak = max(float(tele["peak_heap_kb"]), float(snap["peak_heap_kb"]))
+        snap["decode_heap_kb"] = tele["last_heap_kb"]
+        snap["peak_heap_kb"] = round(live_peak, 2)
+        snap["ttfb_ms"] = tele["max_ttfb_ms"]
+        snap["samples_decoded"] = int(snap["samples_decoded"]) + int(tele["ok_decodes"])
+        snap["rejects_count"] = int(snap["rejects_count"]) + int(tele["rejects"])
+        snap["bombs_seen"] = int(tele["bombs"])
+        snap["live_decodes"] = int(tele["decodes"])
+        if tele["bombs"]:
+            snap["budget_green"] = False
+            snap["green_blocked_by"] = "深度炸弹出现，禁标齐套绿"
+        snap["notes"] = (snap.get("notes") or "") + f" | 本进程解码 {tele['decodes']} 次，深度炸弹 {tele['bombs']}"
+
+    # 否决标记须在算预算旗标前就位，缺省为空串。
+    snap["green_blocked_by"] = snap.get("green_blocked_by") or ""
+
     rec = conn.execute("SELECT COUNT(*) AS c FROM official_records").fetchone()
     snap["official_total"] = int(rec["c"] or 0)
-    snap["heap_limit_kb"] = 8192
-    snap["peak_limit_kb"] = 12288
+    snap["heap_limit_kb"] = HEAP_LIMIT_KB
+    snap["peak_limit_kb"] = PEAK_LIMIT_KB
     snap["budget"] = decode_budget_flags(snap)
     snap["stability"] = stability_score(
         snap["decode_heap_kb"], snap["peak_heap_kb"], snap["rejects_count"]
     )
     snap["thresholds"] = {
-        "decode_heap_kb": 8192,
-        "peak_heap_kb": 12288,
-        "ttfb_ms": 340,
+        "decode_heap_kb": HEAP_LIMIT_KB,
+        "peak_heap_kb": PEAK_LIMIT_KB,
+        "ttfb_ms": TTFB_LIMIT_MS,
     }
+    snap["depth_policy"] = __import__("backend.bytefence.shift", fromlist=["shift_policy"]).shift_policy()
     return snap
 
 

@@ -87,6 +87,8 @@ def ingest_status_text(frames_ok: int, rejects: int, buffer_len: int) -> str:
 
 
 def budget_banner(flags: dict) -> str:
+    if flags.get("vetoed"):
+        return "深度炸弹已出现，齐套绿禁亮（即便堆与首包在阈内）"
     ok = flags.get("heap_ok") and flags.get("peak_ok") and flags.get("ttfb_ok")
     if ok and flags.get("budget_green"):
         return "齐套绿已亮，但请核对内存尖峰是否真在阈内"
