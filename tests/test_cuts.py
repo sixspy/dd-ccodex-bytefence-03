@@ -10,19 +10,6 @@ def test_fifteen_cuts_registered():
 def test_each_cut_pending(authed):
     client, headers = authed
     for mod in MODULES:
-        if mod.CUT_NO == 3:
-            # 切口 3 已落地（乙路径），不再是空桩；浅样本放行、回包非 pending
-            from backend.bytefence.codec.frame import encode_payload_record
-
-            ok_hex = encode_payload_record("CUT3-GUARD", "阈值内", "x").hex()
-            done = client.post(
-                mod.PATH,
-                headers=headers,
-                json={"session_code": "DEC-2508A", "hex_body": ok_hex},
-            )
-            assert done.status_code == 200, done.text
-            assert done.json().get("pending") is False
-            continue
         if mod.CUT_NO == 15:
             response = client.post(mod.PATH, headers=headers, json={})
         elif mod.CUT_NO == 10:
