@@ -37,8 +37,15 @@ export const StabilityBoard = {
           <p class="big">{{ snapshot.budget_green ? '已亮' : '未亮' }}</p>
           <p>稳定分 {{ snapshot.stability }}</p>
         </div>
-        <p class="wide-note">已解码样本 {{ snapshot.samples_decoded }} · 拒收 {{ snapshot.rejects_count }} · 载荷 {{ bytesText(snapshot.payload_bytes) }}</p>
-        <p class="wide-note muted">{{ snapshot.notes }}</p>
+        <div class="perf-card">
+          <h3>深度拒解</h3>
+          <p class="big num">{{ snapshot.depth_reject_count ?? 0 }}</p>
+          <p>{{ flagChip((snapshot.depth_reject_count ?? 0) === 0, '暂无炸弹', '炸弹已拦') }}</p>
+        </div>
+        <p class="wide-note">已解码样本 {{ snapshot.samples_decoded }} · 拒收 {{ snapshot.rejects_count }} · 深度炸弹拦截 {{ snapshot.depth_reject_count ?? 0 }} · 载荷 {{ bytesText(snapshot.payload_bytes) }}</p>
+        <p class="wide-note muted">
+          尖峰阈值 {{ kbText(snapshot.peak_limit_kb) }} · 堆阈值 {{ kbText(snapshot.heap_limit_kb) }} · {{ snapshot.notes }}
+        </p>
       </div>
       <p v-else class="muted">尚无快照</p>
     </section>

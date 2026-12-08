@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS isolated_drafts (
   reason TEXT NOT NULL,
   hex_preview TEXT NOT NULL,
   isolated_at TEXT NOT NULL,
-  byte_len INTEGER NOT NULL
+  byte_len INTEGER NOT NULL,
+  raw_hex TEXT
 );
 
 CREATE TABLE IF NOT EXISTS ingest_rejects (
@@ -117,6 +118,9 @@ def connect() -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(isolated_drafts)").fetchall()}
+    if "raw_hex" not in cols:
+        conn.execute("ALTER TABLE isolated_drafts ADD COLUMN raw_hex TEXT")
 
 
 def one(conn: sqlite3.Connection, sql: str, params: tuple = ()):

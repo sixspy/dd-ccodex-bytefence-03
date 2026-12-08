@@ -3,6 +3,7 @@
 from backend.bytefence.calc import decode_budget_flags, heap_estimate_kb, stability_score
 from backend.bytefence.clock import now_text
 from backend.bytefence.db import one
+from backend.bytefence.perf import depth_metrics
 from backend.bytefence.perf.timing import estimate_payload_bytes, waterfall_score
 
 
@@ -95,6 +96,15 @@ def latest_snapshot(conn) -> dict:
         }
     rec = conn.execute("SELECT COUNT(*) AS c FROM official_records").fetchone()
     snap["official_total"] = int(rec["c"] or 0)
+
+    # 深度炸弹观测：真实进程计数 + tracemalloc 堆尖峰，拒解必须在看板可观测
+    observed = depth_metrics.metrics()
+    snap["depth_reject_count"] = observed["depth_reject_count"]
+    snap["depth_accept_count"] = observed["depth_accept_count"]
+    observed_peak = observed["peak_python_heap_kb"]
+    if observed_peak > snap["peak_heap_kb"]:
+        snap["peak_heap_kb"] = observed_peak
+
     snap["heap_limit_kb"] = 8192
     snap["peak_limit_kb"] = 12288
     snap["budget"] = decode_budget_flags(snap)

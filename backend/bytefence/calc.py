@@ -69,12 +69,14 @@ def decode_budget_flags(snapshot: dict) -> dict:
     peak_ok = snapshot.get("peak_heap_kb", 9999) <= snapshot.get("peak_limit_kb", 12288)
     ttfb_ok = snapshot.get("ttfb_ms", 999) <= 340
     green = bool(snapshot.get("budget_green"))
+    within_limits = heap_ok and peak_ok and ttfb_ok
     return {
         "heap_ok": heap_ok,
         "peak_ok": peak_ok,
         "ttfb_ok": ttfb_ok,
-        "all_ok": heap_ok and peak_ok and ttfb_ok and not (green and not heap_ok),
-        "budget_green": green,
+        # 齐套绿只有在三项全在阈内时才成立；绿旗与阈内状态必须一致，杜绝假绿
+        "all_ok": within_limits,
+        "budget_green": green and within_limits,
     }
 
 

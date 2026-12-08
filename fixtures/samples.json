@@ -47,5 +47,12 @@
     "kind": "stress",
     "note": "0x0004 + 0x0005 组合",
     "hex_preview": ""
+  },
+  {
+    "sample_code": "SMP-DEPTH-BOMB-03",
+    "title": "嵌套 TLV 深度炸弹",
+    "kind": "stress",
+    "note": "0x0002 嵌套 200 层，超当班阈值 12；切口 3 须拒解隔离、禁升正式",
+    "hex_preview": ""
   }
 ]
