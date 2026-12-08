@@ -9,9 +9,7 @@ def test_fifteen_cuts_registered():
 
 def test_each_cut_pending(authed):
     client, headers = authed
-    # 切口 3（bytefence-03）已当班落地，不再是空桩；其余 14 刀仍须保持 pending
-    pending_modules = [mod for mod in MODULES if mod.CUT_NO != 3]
-    for mod in pending_modules:
+    for mod in MODULES:
         if mod.CUT_NO == 15:
             response = client.post(mod.PATH, headers=headers, json={})
         elif mod.CUT_NO == 10:

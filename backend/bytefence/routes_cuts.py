@@ -28,12 +28,6 @@ router = APIRouter(prefix="/api/fence", tags=["编解码空桩"])
 class SessionHexIn(BaseModel):
     session_code: str
     hex_body: str = ""
-    stream_id: str = "depth-bomb-cut3"
-
-
-class DraftConfirmIn(BaseModel):
-    session_code: str
-    isolated_id: int
 
 
 class SessionStreamIn(BaseModel):
@@ -56,8 +50,6 @@ def _finish(fn, *args, **kwargs):
             return fn(conn, *args, **kwargs)
     except Missing as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/codec/len-over-buffer/enforce")
@@ -82,25 +74,7 @@ def len_underflow_route(body: SessionHexIn, user: dict = Depends(user_dep)):
 
 @router.post("/codec/depth-bomb/limit")
 def depth_bomb_route(body: SessionHexIn, user: dict = Depends(user_dep)):
-    return _finish(
-        limit_depth_bomb,
-        body.session_code,
-        body.hex_body,
-        operator=user["display_name"],
-        stream_id=body.stream_id,
-    )
-
-
-@router.post("/codec/depth-bomb/confirm-draft")
-def depth_bomb_confirm_route(body: DraftConfirmIn, user: dict = Depends(user_dep)):
-    from backend.bytefence.codec.depth_bomb import confirm_draft
-
-    return _finish(
-        confirm_draft,
-        body.session_code,
-        body.isolated_id,
-        operator=user["display_name"],
-    )
+    return _finish(limit_depth_bomb, body.session_code, body.hex_body, operator=user["display_name"])
 
 
 @router.post("/codec/inner-deflate/trunc-drop")

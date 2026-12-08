@@ -7,7 +7,6 @@ from pathlib import Path
 from backend.bytefence.auth import hash_password
 from backend.bytefence.clock import now_text
 from backend.bytefence.codec.frame import (
-    MAGIC,
     TAG_DEFLATE,
     TAG_DICT_ENTRY,
     TAG_DICT_REF,
@@ -61,19 +60,6 @@ def _build_sample_hex(sample_code: str) -> str:
             b"dict-bytes",
             {"record_id": "REC-DICT-01", "title": "字典引用样例", "body": "0x0005 指向 0x0004"},
         ).hex()
-    if sample_code == "SMP-DEPTH-BOMB-03":
-        # 20 层 0x0002 嵌套（完整 197 字节，落在目录 240 字符预览内），
-        # 超当班阈值 12，UI 载入即可稳定命中“嵌套深度超限”，须拒解不崩、只进隔离草稿
-        depth = 20
-        leaf = json.dumps(
-            {"record_id": "BOMB-LEAF", "title": "深度炸弹叶", "body": "x"},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        nested = pack_tlv(TAG_PAYLOAD, leaf)
-        for _ in range(depth):
-            nested = pack_tlv(TAG_NESTED, nested)
-        return (MAGIC + bytes([1]) + nested).hex()
     return ""
 
 
@@ -113,9 +99,6 @@ def seed_all(conn) -> None:
         hex_preview = sample.get("hex_preview") or ""
         if not hex_preview:
             hex_preview = _build_sample_hex(sample["sample_code"])
-        # 深度炸弹夹具须存完整 hex，使投喂台载入的样本能稳定命中“嵌套深度超限”
-        # 而非截断造成的“声明长度超出缓冲”；其余样本沿用 240 字符预览上限
-        preview_limit = 2000 if sample["sample_code"] == "SMP-DEPTH-BOMB-03" else 240
         conn.execute(
             """
             INSERT INTO sample_catalog (sample_code, title, kind, note, hex_preview)
@@ -126,7 +109,7 @@ def seed_all(conn) -> None:
                 sample["title"],
                 sample["kind"],
                 sample.get("note", ""),
-                hex_preview[:preview_limit],
+                hex_preview[:240],
             ),
         )
 

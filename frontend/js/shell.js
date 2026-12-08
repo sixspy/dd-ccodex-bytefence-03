@@ -211,43 +211,15 @@ if (!window.Vue) {
       },
       async fireCut(cut) {
         const path = cut.path;
-        const extra = cut.cut === 3 ? { hex_body: this.chunkBody } : {};
-        const body = buildCutBody(cut.cut, this.sessionCode, this.streamId, extra);
+        const body = buildCutBody(cut.cut, this.sessionCode, this.streamId);
+        const needAuth = cut.cut !== 15 || true;
         try {
           const res = await request(path, {
             method: "POST",
             body,
-            token: this.token,
+            token: needAuth ? this.token : undefined,
           });
-          if (cut.cut === 3) {
-            this.pendingText = this.describeDepthVerdict(res);
-            await this.loadSession(this.sessionCode);
-            this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
-          } else {
-            this.pendingText = res.detail || "切口待写";
-          }
-        } catch (err) {
-          this.error = err.message;
-        }
-      },
-      describeDepthVerdict(res) {
-        if (res.accepted) {
-          return `切口3：阈内深树受理，落正式 ${res.official_ids.length} 条`;
-        }
-        return `切口3：拒解（${res.reason}），已隔离草稿 #${res.isolated_id}，正式册零增`;
-      },
-      async confirmDepthDraft(draftId) {
-        try {
-          const res = await request("/api/fence/codec/depth-bomb/confirm-draft", {
-            method: "POST",
-            token: this.token,
-            body: { session_code: this.sessionCode, isolated_id: draftId },
-          });
-          this.pendingText = res.promoted
-            ? `草稿 #${draftId} 复核合法，已升正式`
-            : `草稿 #${draftId} 确认被拒（${res.reason}），炸弹树未升正式`;
-          await this.loadSession(this.sessionCode);
-          this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
+          this.pendingText = res.detail || "切口待写";
         } catch (err) {
           this.error = err.message;
         }
@@ -312,7 +284,6 @@ if (!window.Vue) {
             v-show="view === 'isolate'"
             :drafts="drafts"
             :board="draftBoard"
-            @confirm-draft="confirmDepthDraft"
           />
           <stability-board v-show="view === 'stability'" :snapshot="perf" />
         </main>
