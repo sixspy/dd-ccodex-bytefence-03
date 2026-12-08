@@ -5,12 +5,20 @@ export const IsolateDesk = {
     drafts: { type: Array, default: () => [] },
     board: { type: Object, default: null },
   },
-  methods: { bytesText, hexPreview, shortTime },
+  emits: ["confirm-draft"],
+  methods: {
+    bytesText,
+    hexPreview,
+    shortTime,
+    askConfirm(draft) {
+      this.$emit("confirm-draft", draft);
+    },
+  },
   template: `
     <section class="desk-panel">
       <header class="panel-head">
         <h2>隔离草稿台</h2>
-        <p v-if="board">隔离合计 {{ board.total }} 条</p>
+        <p v-if="board">隔离合计 {{ board.total }} 条 · 深度炸弹草稿确认时禁升正式</p>
       </header>
       <ul class="reason-board" v-if="board && board.by_reason">
         <li v-for="item in board.by_reason" :key="item.reason">
@@ -18,7 +26,7 @@ export const IsolateDesk = {
         </li>
       </ul>
       <table class="registry-table">
-        <thead><tr><th>原因</th><th>会话</th><th>字节</th><th>预览</th><th>时间</th></tr></thead>
+        <thead><tr><th>原因</th><th>会话</th><th>字节</th><th>预览</th><th>时间</th><th>复核</th></tr></thead>
         <tbody>
           <tr v-for="d in drafts" :key="d.id">
             <td>{{ d.reason_label || d.reason }}</td>
@@ -26,6 +34,9 @@ export const IsolateDesk = {
             <td>{{ bytesText(d.byte_len) }}</td>
             <td class="num">{{ hexPreview(d.hex_preview, 40) }}</td>
             <td>{{ shortTime(d.isolated_at) }}</td>
+            <td>
+              <button type="button" class="ghost" @click="askConfirm(d)">确认升册</button>
+            </td>
           </tr>
         </tbody>
       </table>

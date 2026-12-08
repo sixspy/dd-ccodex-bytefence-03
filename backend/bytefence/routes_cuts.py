@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from backend.bytefence.auth import user_dep
 from backend.bytefence.codec.crc_misalign import block_crc_misalign
-from backend.bytefence.codec.depth_bomb import limit_depth_bomb
+from backend.bytefence.codec.depth_bomb import confirm_depth_bomb, limit_depth_bomb
 from backend.bytefence.codec.dict_oob_ref import block_dict_oob
 from backend.bytefence.codec.endian_len_trap import trap_endian_len
 from backend.bytefence.codec.inner_deflate_trunc import drop_deflate_trunc
@@ -30,6 +30,12 @@ class SessionHexIn(BaseModel):
     hex_body: str = ""
 
 
+class DepthBombConfirmIn(BaseModel):
+    session_code: str
+    draft_id: int
+    promote: bool = False
+
+
 class SessionStreamIn(BaseModel):
     session_code: str
     stream_id: str = "default"
@@ -50,6 +56,8 @@ def _finish(fn, *args, **kwargs):
             return fn(conn, *args, **kwargs)
     except Missing as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/codec/len-over-buffer/enforce")
@@ -75,6 +83,17 @@ def len_underflow_route(body: SessionHexIn, user: dict = Depends(user_dep)):
 @router.post("/codec/depth-bomb/limit")
 def depth_bomb_route(body: SessionHexIn, user: dict = Depends(user_dep)):
     return _finish(limit_depth_bomb, body.session_code, body.hex_body, operator=user["display_name"])
+
+
+@router.post("/codec/depth-bomb/confirm")
+def depth_bomb_confirm_route(body: DepthBombConfirmIn, user: dict = Depends(user_dep)):
+    return _finish(
+        confirm_depth_bomb,
+        body.session_code,
+        body.draft_id,
+        promote=body.promote,
+        operator=user["display_name"],
+    )
 
 
 @router.post("/codec/inner-deflate/trunc-drop")

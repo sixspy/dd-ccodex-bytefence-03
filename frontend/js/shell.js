@@ -224,6 +224,28 @@ if (!window.Vue) {
           this.error = err.message;
         }
       },
+      async confirmDraft(draft) {
+        try {
+          const res = await request("/api/fence/codec/depth-bomb/confirm", {
+            method: "POST",
+            token: this.token,
+            body: {
+              session_code: this.sessionCode,
+              draft_id: draft.id,
+              promote: true,
+            },
+          });
+          if (res.promoted) {
+            this.pendingText = `草稿 ${draft.id} 已升正式`;
+          } else {
+            this.pendingText = `草稿 ${draft.id} 禁升正式（${res.draft_reason || "隔离保留"}）`;
+          }
+          await this.loadSession(this.sessionCode);
+          this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
+        } catch (err) {
+          this.error = err.message;
+        }
+      },
     },
     template: `
       <login-panel v-if="!token" @enter="onEnter" />
@@ -284,6 +306,7 @@ if (!window.Vue) {
             v-show="view === 'isolate'"
             :drafts="drafts"
             :board="draftBoard"
+            @confirm-draft="confirmDraft"
           />
           <stability-board v-show="view === 'stability'" :snapshot="perf" />
         </main>

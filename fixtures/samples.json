@@ -47,5 +47,12 @@
     "kind": "stress",
     "note": "0x0004 + 0x0005 组合",
     "hex_preview": ""
+  },
+  {
+    "sample_code": "SMP-DEPTH-BOMB-03",
+    "title": "嵌套 TLV 深度炸弹",
+    "kind": "malformed",
+    "note": "bytefence-03 复现夹具：嵌套深度超过当班阈值 12，须拒解隔离不崩",
+    "hex_preview": ""
   }
 ]
